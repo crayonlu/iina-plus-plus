@@ -1,0 +1,137 @@
+name: Release IINA++
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to create or update (e.g. v0.8.35-plusplus.1)"
+        required: true
+      update_tap:
+        description: "Update Homebrew tap (requires TAP_GITHUB_TOKEN secret)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Resolve version
+        shell: zsh
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "VERSION=${{ inputs.tag }}" | sed 's/^v//' >> "$GITHUB_OUTPUT"
+            echo "TAG=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          fi
+        id: ver
+
+      - name: Install Dependencies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI: "true"
+        run: |
+          brew install node
+          bash ./InstallDeps.sh 0.1.22
+
+      - name: SPM
+        run: xcodebuild -resolvePackageDependencies
+
+      - name: Build Release
+        run: |
+          xcodebuild build \
+            -project IINA+.xcodeproj \
+            -scheme IINA+ \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Ad-hoc Sign and Package
+        shell: zsh
+        run: |
+          APP="build/Build/Products/Release/IINA+.app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.VERSION }}" "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/IINA-plus-plus-${{ steps.ver.outputs.VERSION }}.zip"
+          shasum -a 256 "dist/IINA-plus-plus-${{ steps.ver.outputs.VERSION }}.zip" > sha256.txt
+          cat sha256.txt
+
+      - name: Publish GitHub Release
+        shell: bash
+        run: |
+          if gh release view "${{ steps.ver.outputs.TAG }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "${{ steps.ver.outputs.TAG }}" -R "${{ github.repository }}" --clobber dist/*.zip
+          else
+            gh release create "${{ steps.ver.outputs.TAG }}" -R "${{ github.repository }}" \
+              --title "IINA++ ${{ steps.ver.outputs.VERSION }}" \
+              --generate-notes \
+              dist/*.zip
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update Homebrew Tap
+        if: ${{ (github.ref_type == 'tag' && secrets.TAP_GITHUB_TOKEN != '') || (github.ref_type != 'tag' && inputs.update_tap && secrets.TAP_GITHUB_TOKEN != '') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ steps.ver.outputs.VERSION }}"
+          SHA=$(awk '{print $1}' sha256.txt)
+          rm -rf tap
+          gh repo clone crayonlu/homebrew-iina-plus tap
+          mkdir -p tap/Casks
+          cat > tap/Casks/iina-plus-plus.rb <<EOF
+          cask "iina-plus-plus" do
+            version "$VERSION"
+            sha256 "$SHA"
+
+            url "https://github.com/crayonlu/iina-plus-plus/releases/download/v#{version}/IINA-plus-plus-#{version}.zip"
+            name "IINA++"
+            desc "IINA+ fork with Douyu replay browsing, caching and replay danmaku"
+            homepage "https://github.com/crayonlu/iina-plus-plus"
+
+            depends_on macos: :ventura
+
+            conflicts_with cask: "iina+"
+
+            app "IINA+.app"
+
+            postflight do
+              system_command "/usr/bin/xattr",
+                             args: ["-dr", "com.apple.quarantine", "#{appdir}/IINA+.app"],
+                             sudo: false
+            end
+
+            auto_updates false
+
+            zap trash: [
+              "~/Library/Application Support/com.xjbeta.iina-plus",
+              "~/Library/Caches/com.xjbeta.iina-plus",
+              "~/Library/Preferences/com.xjbeta.iina-plus.plist",
+            ]
+          end
+          EOF
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/iina-plus-plus.rb
+          if git diff --cached --quiet; then
+            echo "Cask already up to date."
+            exit 0
+          fi
+          git commit -m "Update iina-plus-plus to $VERSION"
+          git push origin HEAD

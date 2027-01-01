@@ -8,6 +8,16 @@ IINA++ 是 [IINA+](https://github.com/xjbeta/iina-plus) 的 plus 版本，又增
 
 ### 3. 回放弹幕
 
+## 安装
+
+```sh
+brew tap crayonlu/iina-plus
+brew trust crayonlu/iina-plus
+brew install --cask iina-plus-plus
+```
+
+装到 `/Applications/IINA+.app`（ad-hoc 签名，cask 会自动移除 quarantine 隔离属性；已关闭 Sparkle 自动更新，用 `brew upgrade --cask iina-plus-plus` 更新）。也可直接下载 [Releases](https://github.com/crayonlu/iina-plus-plus/releases)。
+
 ## 构建
 
 与上游一致：
