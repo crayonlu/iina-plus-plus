@@ -134,6 +134,9 @@ extension SidebarViewController: NSTableViewDelegate, NSTableViewDataSource {
     
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if let view = sidebarTableView.makeView(withIdentifier: .sidebarTableCellView, owner: self) as? SidebarTableCellView {
+            view.onSelect = { [weak self] in
+                self?.selectSidebarRow(row)
+            }
             view.item = sideBarItems[row]
             if row == 0 {
                 view.isSelected = true
@@ -144,19 +147,30 @@ extension SidebarViewController: NSTableViewDelegate, NSTableViewDataSource {
     }
     
     func tableViewSelectionDidChange(_ notification: Notification) {
-        let selectedRow = sidebarTableView.selectedRow
-        guard selectedRow >= 0, selectedRow < numberOfRows(in: sidebarTableView) else { return }
-        
-        if let row = sideBarItems.firstIndex(of: sideBarSelectedItem),
-            let view = sidebarTableView.view(atColumn: sidebarTableView.selectedColumn, row: row, makeIfNecessary: false) as? SidebarTableCellView {
-            view.isSelected = false
+        selectSidebarRow(sidebarTableView.selectedRow)
+    }
+
+    private func selectSidebarRow(_ row: Int) {
+        // 同步 NSTableView 的选中行；行变化触发的 selectionDidChange 是同一行，幂等。
+        if sidebarTableView.selectedRow != row {
+            sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
-        
-        if let view = sidebarTableView.view(atColumn: sidebarTableView.selectedColumn, row: sidebarTableView.selectedRow, makeIfNecessary: false) as? SidebarTableCellView {
+        applySidebarSelection(row)
+    }
+
+    private func applySidebarSelection(_ row: Int) {
+        guard row >= 0, row < sideBarItems.count else { return }
+
+        if let view = sidebarTableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarTableCellView {
             view.isSelected = true
         }
-        sideBarSelectedItem = sideBarItems[sidebarTableView.selectedRow]
-        
+        for other in 0..<sideBarItems.count where other != row {
+            if let view = sidebarTableView.view(atColumn: 0, row: other, makeIfNecessary: false) as? SidebarTableCellView {
+                view.isSelected = false
+            }
+        }
+        sideBarSelectedItem = sideBarItems[row]
+
         NotificationCenter.default.post(name: .sideBarSelectionChanged, object: nil, userInfo: ["selectedItem": sideBarSelectedItem])
     }
     

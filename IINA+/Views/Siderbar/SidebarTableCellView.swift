@@ -10,6 +10,17 @@ import Cocoa
 
 class SidebarTableCellView: NSTableCellView {
 
+    var onSelect: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        onSelect?()
+        super.mouseDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?()
+        return true
+    }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
     }
