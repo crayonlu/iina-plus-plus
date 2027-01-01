@@ -86,7 +86,7 @@ struct DouyuVodInfo: LiveInfo {
 	var avatar: String = ""
 	var cover: String = ""
 	var isLiving = true
-	var site: SupportSites = .douyuVod
+	var site: Site = .douyuVod
 }
 
 // MARK: - URL 构造

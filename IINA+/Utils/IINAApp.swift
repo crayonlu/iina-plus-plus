@@ -40,8 +40,8 @@ actor IINAApp {
 		}
 	}
 	
-	static let internalPluginVersion = "VERSION"
-	static let internalPluginBuild = 0
+	static let internalPluginVersion = "0.1.22"
+	static let internalPluginBuild = 133
 	
 	static let minIINABuild = 135
 	

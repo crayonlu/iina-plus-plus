@@ -8,7 +8,6 @@
 
 import Cocoa
 import CoreData
-import Alamofire
 import SDWebImage
 import SwiftUI
 import WebKit
@@ -224,8 +223,6 @@ class MainViewController: NSViewController {
     }
     
     // MARK: - Danmaku
-    
-    let iinaProxyAF = Alamofire.Session()
     
     // MARK: - Functions
     override func viewDidLoad() {
@@ -477,7 +474,7 @@ class MainViewController: NSViewController {
 			return
 		}
         
-		let jspSupported = SupportSites(url: url).supportWebPlayer()
+		let jspSupported = Site(url: url).supportWebPlayer()
         
         if Preferences.shared.enableFlvjs, jspSupported {
 			await MainActor.run {
@@ -606,7 +603,7 @@ class MainViewController: NSViewController {
 			default:
 				return
 			}
-		} else if SupportSites(url: str) == .douyu,
+		} else if Site(url: str) == .douyu,
 				  url.pathComponents.count > 2,
 				  url.pathComponents[1] == "topic" {
 			
@@ -649,14 +646,14 @@ class MainViewController: NSViewController {
 			}
 			
 
-		} else if SupportSites(url: str) == .huya {
+		} else if Site(url: str) == .huya {
 			let rl = try await videoGet.huya.getHuyaRoomList(url.absoluteString)
 			if rl.list.count == 0 {
 				try await decodeUrl()
 			} else {
 				showSelectVideo("", treeNodes: [VideoTreeNode(title: "", children: rl.list)], currentItem: rl.list.firstIndex(where: { $0.id == rl.current }) ?? 0)
 			}
-		} else if SupportSites(url: str) == .biliLive {
+		} else if Site(url: str) == .biliLive {
 			let list = try await Bilibili.shared.live.getRoomList(url.absoluteString)
 			if list.1.count == 0 || list.1.count == 1 {
 				try await decodeUrl()
@@ -668,8 +665,8 @@ class MainViewController: NSViewController {
 				}
 				showSelectVideo("", treeNodes: [VideoTreeNode(title: "", children: list.1)], currentItem: c)
 			}
-		} else if SupportSites(url: str) == .cc163 {
-			let state = try await videoGet.cc163.getCC163State(url.absoluteString)
+		} else if Site(url: str) == .cc163 {
+			let state = try await videoGet.cc163.getCC163State(url.absoluteString, lane: .parse)
 			if state.list.count > 1 {
 				let infos = state.list.enumerated().map {
 					VideoTreeNode(
@@ -754,56 +751,6 @@ class MainViewController: NSViewController {
         try await proc.openWithPlayer(yougetJSON, key)
 	}
     
-	
-	/*
-    func checkIINAProxy() -> Promise<(Bool)> {
-        return Promise { resolver in
-            guard var u = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else {
-                resolver.fulfill(true)
-                return
-            }
-            u.appendPathComponent("Preferences")
-            u.appendPathComponent("com.colliderli.iina.plist")
-            
-            var dic = NSDictionary(contentsOf: u)
-            
-            guard let proxyStr = dic?["httpProxy"] as? String else {
-                resolver.fulfill(true)
-                return
-            }
-            
-            dic = nil
-            
-            let proxyArray = proxyStr.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-            
-            guard proxyArray.count == 2 else {
-                resolver.fulfill(true)
-                return
-            }
-            let host = "http://" + proxyArray[0]
-            let port = proxyArray[1]
-            
-            iinaProxyAF.session.configuration.connectionProxyDictionary = [
-                kCFNetworkProxiesHTTPEnable: 1,
-                kCFNetworkProxiesHTTPProxy: host,
-                kCFNetworkProxiesHTTPPort: port,
-                
-    //            kCFProxyUsernameKey: "",
-    //            kCFProxyPasswordKey: "",
-            ]
-            
-            iinaProxyAF.request("https://al.flv.huya.com").response {
-                if let error = $0.error {
-                    print("Connect to video url error: \(error)")
-                    resolver.fulfill(false)
-                } else {
-                    resolver.fulfill(true)
-                }
-            }
-        }
-    }
-	 */
-    
     func initLiveStateMenu() {
         let items = liveStateMenu.items
         if items.first(where: { $0.state == .on }) == nil {
@@ -867,7 +814,7 @@ class MainViewController: NSViewController {
         
 		let sites = dataManager.requestData().map {
 			$0.url
-		}.compactMap(SupportSites.init(url: ))
+		}.compactMap(Site.init(url: ))
             .filter {
                 $0 != .unsupported
             }
@@ -919,7 +866,7 @@ class MainViewController: NSViewController {
 			case 1:
 				f2 = ""
 			default:
-				if let i = item.item as? SupportSites {
+				if let i = item.item as? Site {
 					f2 = i.urlFilterPredicate
 					if i == .bilibili || i == .bangumi {
 						f = ""
@@ -991,7 +938,7 @@ extension MainViewController: NSTableViewDelegate, NSTableViewDataSource {
         switch tableView {
 		case bookmarkTableView:
 			let str = bookmarks[row].url
-			switch SupportSites(url: str) {
+			switch Site(url: str) {
 			case .unsupported:
 				return 23
 			default:
@@ -1012,7 +959,7 @@ extension MainViewController: NSTableViewDelegate, NSTableViewDataSource {
 		case bookmarkTableView:
 			let data = bookmarks[row]
 			let str = data.url
-			switch SupportSites(url: str) {
+			switch Site(url: str) {
 			case .unsupported:
 				return tableView.makeView(withIdentifier: .liveUrlTableCellView, owner: nil)
 			default:
@@ -1254,7 +1201,7 @@ extension MainViewController {
 		let row = clickedBookmarkRow()
 		let isDouyuRow: Bool = {
 			guard row >= 0, row < bookmarks.count else { return false }
-			return SupportSites(url: bookmarks[row].url) == .douyu
+			return Site(url: bookmarks[row].url) == .douyu
 		}()
 		douyuReplayMenuItem?.isHidden = !isDouyuRow
 	}
@@ -1267,7 +1214,7 @@ extension MainViewController {
 	@IBAction func douyuReplays(_ sender: NSMenuItem) {
 		guard let row = clickedBookmarkRowIfValid() else { return }
 		let url = bookmarks[row].url
-		guard SupportSites(url: url) == .douyu else {
+		guard Site(url: url) == .douyu else {
 			Log("Douyu replay: \(url) is not a douyu live room.")
 			return
 		}
